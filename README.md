@@ -21,7 +21,7 @@ In most businesses, data is locked behind a wall called **SQL**. When business u
 
 This project tears down that wall. 
 
-I built an **AI Agent** that allows anyone to ask questions about their business in plain English. The agent understands the intent, writes the database query, executes it, and returns a formatted human-readable answer with charts—achieving a **2.8s median response time** (replacing an estimated ~20-minute manual turnaround).
+I built an **AI Agent** that allows anyone to ask questions about their business in plain English. The agent understands the intent, writes the database query, executes it, and returns a formatted human-readable answer with charts—achieving **2.9 s median latency**, so it lets non-technical users get answers without waiting on an analyst.
 
 </td>
 <td width="30%" align="center">
@@ -60,16 +60,16 @@ This app is built for **non-technical business professionals** who need data ans
 
 | Without This Agent | With This Agent |
 |---|---|
-| Business user writes a ticket → waits in queue → analyst writes SQL & debugs (**est. ~20-min turnaround**) | Business user types a question in plain English → gets verified data and charts (**2.8s median self-service**) |
-| Data engineers spend **40%** of their day answering ad-hoc report requests | Data engineers focus on **core engineering** — pipelines, architecture, and optimization |
+| Business user writes a ticket → waits in queue → analyst writes SQL & debugs | Business user types a question in plain English → gets verified data and charts (**2.9 s median latency**) |
+| Data engineers spend significant time answering ad-hoc report requests | Data engineers focus on **core engineering** — pipelines, architecture, and optimization |
 | Executives wait until the **next weekly report** to get numbers | Executives get **instant, self-service** access to any metric, anytime |
 
 ## 🏆 What We Achieved
-* **2.8s Median Turnaround**: Replaced estimated **~20-minute** manual analyst turnaround on ad-hoc requests with **2.8s median** self-serve answers for non-technical teams.
+* **Self-Service Answers**: Lets non-technical users get answers without waiting on an analyst, with **2.9 s median end-to-end latency (75 Gemini runs, 25-query eval set x 3)**.
 * **100% Execution Success & 91% Gold Match**: Validated across a **25-query evaluation harness over 75 runs** (3 repeats), achieving **100% SQL execution success** and **91% gold-answer match** under value-level evaluation.
 * **Scalable 3-Tier RAG Funnel**: Handled schemas beyond LLM context limits using vector routing (FAISS/ChromaDB), successfully routing **50 tables down to 6 candidate tables** with **100% table recall** on a synthetic 1,074-column stress test.
-* **Zero-Cost Offline Resilience**: Multi-model architecture routing queries to cloud Gemini API (2.81s median) with automatic failover to local quantized Ollama (`qwen2.5-coder:3b`), ensuring air-gapped continuity.
-* **Defensive Guardrails & Unit Intelligence**: Pre-LLM 10-layer security guardrail (~31ms) blocking prompt injections / encoding attacks and Universal Unit Intelligence (UUI) detecting currency collisions across multi-currency tables.
+* **Zero-Cost Offline Resilience**: Multi-model architecture routing queries to cloud Gemini API (2.9 s median latency) with automatic failover to local quantized Ollama (`qwen2.5-coder:3b`), ensuring air-gapped continuity.
+* **Defensive Guardrails & Unit Intelligence**: 12 input guardrails that block queries before the LLM (blocking prompt injections and encoding attacks) and Universal Unit Intelligence (UUI) detecting currency collisions across multi-currency tables.
 
 ---
 
@@ -94,7 +94,7 @@ Building an AI demo is easy. Building a reliable product is hard. Here are the r
 
 ### 5. Security & Prompt Injection
 * **Challenge**: Malicious users could trick the AI into executing destructive SQL (DROP TABLE) or bypass system instructions.
-* **Solution**: Built a **10-layer pre-LLM security guardrail** (~31ms latency) - including spell correction for evasion typos, machine-language encoding detection (binary/hex/base64), natural language validation, and regex-based DML/DDL blocking - all running *before* any AI model is called.
+* **Solution**: Built **12 input guardrails** (preceded by query-rewriting abbreviation expansion and spell correction for evasion typos) — covering credentials, input length and quality, machine-language encoding detection (binary/hex/Base64/HTML entities), natural language validation, and DML/DDL and prompt-injection blocking.
 
 ---
 
@@ -102,8 +102,8 @@ Building an AI demo is easy. Building a reliable product is hard. Here are the r
 For the technical folks, here is what powers the engine:
 - **Centralized Configuration (`src/config.py`)**: Single Source of Truth (SSOT) managing all model IDs, API keys, vector store paths, pricing tables, and thresholds.
 - **Multi-Model LLM Router (`src/llm/model_router.py`)**:
-  - **Cloud AI**: Google Gemini (`gemini-3.8-flash` / `gemini-3.5-flash-lite`) via Google GenAI SDK (2.81s median latency, $0.075/1M tokens).
-  - **Local AI Failover**: Quantized local LLMs via Ollama (`ollama/qwen2.5-coder:3b` / `llama3.2`) for zero-cost offline resilience (80% SQL execution validity, 83s CPU latency).
+  - **Cloud AI**: Google Gemini (`gemini-3.8-flash` / `gemini-3.5-flash-lite`) via Google GenAI SDK (2.9 s median latency, $0.075/1M tokens).
+  - **Local AI Failover**: Quantized local LLMs via Ollama (`ollama/qwen2.5-coder:3b` / `llama3.2`) for zero-cost offline resilience (80% SQL execution validity, 83 s median CPU latency).
   - **Resilience**: Automatic fallback on 429 quota exhaustion or network dropouts, with live token/cost tracking.
 - **Dual Vector Store Backend (`src/retrieval/store_factory.py`)**:
   - **In-Memory (Fast L2)**: FAISS `IndexFlatL2` for sub-millisecond to 10.8ms median retrieval.
@@ -121,7 +121,7 @@ For the technical folks, here is what powers the engine:
 - **Frontend & UI (`app.py` & Streamlit)**:
   - Runtime dropdown selectors for LLM Provider (Gemini vs. Ollama) and Vector Store (FAISS vs. ChromaDB).
   - Live telemetry card showing per-node latency breakdown, token usage, and live multi-model cost comparisons ($0.00 Ollama vs. Gemini vs. GPT-4o-mini vs. Claude 3.5 Haiku).
-- **Security & Guardrails**: 10-layer pre-LLM input guardrail (~31ms) blocking prompt injections, encoded exploits, and destructive DML/DDL commands.
+- **Security & Guardrails**: 12 input guardrails (prompt injections, encoded exploits, language mismatches, and destructive DML/DDL commands).
 
 ## 📐 Architecture
 The agent processes each query through an enterprise-grade agentic pipeline:
@@ -130,7 +130,7 @@ The agent processes each query through an enterprise-grade agentic pipeline:
 User Question
       │
       ▼
-Input Guardrails (10-Layer Injection, Encoding & DML Blocks ~31ms)
+Input Guardrails (12 input guardrails)
       │
       ▼
 Intent Detection (NEW_QUERY / CHART_REQUEST / FOLLOW_UP / EXPLORATORY)
@@ -148,7 +148,7 @@ Universal Unit Intelligence (UUI) (Currency-Collision Detection & Normalization)
 Dual Vector Retrieval (Few-Shot Examples + Categorical Typo Correction)
       │
       ▼
-Relation-Aware SQL Generation (Gemini Cloud 2.8s ↔ Local Ollama Failover)
+Relation-Aware SQL Generation (Gemini Cloud: 2.9 s median latency ↔ Local Ollama Failover)
       │
       ▼
 Database Execution (SQL Server / SQLite)
