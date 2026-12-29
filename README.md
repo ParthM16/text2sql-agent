@@ -21,7 +21,7 @@ In most businesses, data is locked behind a wall called **SQL**. When business u
 
 This project tears down that wall. 
 
-I built an **AI Agent** that allows anyone to ask questions about their business in plain English. The agent understands the intent, writes the database query, executes it, and returns a formatted human-readable answer with charts—achieving **2.9 s median latency**, so it lets non-technical users get answers without waiting on an analyst.
+I built an **AI Agent** that allows anyone to ask questions about their business in plain English. The agent understands the intent, writes the database query, executes it, and returns a formatted human-readable answer, with a chart when you ask for one. When a data team is busy, even a simple ad hoc question can wait in a queue. In testing, this agent answered in **under 30 seconds in 95% of 87 Gemini runs** (median 2.9 s in a 75-run benchmark, 10.6 s in 12 live app runs; slowest 64.8 s).
 
 </td>
 <td width="30%" align="center">
@@ -60,15 +60,15 @@ This app is built for **non-technical business professionals** who need data ans
 
 | Without This Agent | With This Agent |
 |---|---|
-| Business user writes a ticket → waits in queue → analyst writes SQL & debugs | Business user types a question in plain English → gets verified data and charts (**2.9 s median latency**) |
+| Business user writes a ticket → waits in queue → analyst writes SQL & debugs | Business user types a question in plain English → gets an answer, the SQL behind it and a chart on request (**under 30 s in 95% of 87 test runs**) |
 | Data engineers spend significant time answering ad-hoc report requests | Data engineers focus on **core engineering** — pipelines, architecture, and optimization |
-| Executives wait until the **next weekly report** to get numbers | Executives get **instant, self-service** access to any metric, anytime |
+| Executives wait until the **next weekly report** to get numbers | Executives get **self-service** answers without waiting for the report |
 
 ## 🏆 What We Achieved
-* **Self-Service Answers**: Lets non-technical users get answers without waiting on an analyst, with **2.9 s median end-to-end latency (75 Gemini runs, 25-query eval set x 3)**.
-* **100% Execution Success & 91% Gold Match**: Validated across a **25-query evaluation harness over 75 runs** (3 repeats), achieving **100% SQL execution success** and **91% gold-answer match** under value-level evaluation.
-* **Scalable 3-Tier RAG Funnel**: Handled schemas beyond LLM context limits using vector routing (FAISS/ChromaDB), successfully routing **50 tables down to 6 candidate tables** with **100% table recall** on a synthetic 1,074-column stress test.
-* **Zero-Cost Offline Resilience**: Multi-model architecture routing queries to cloud Gemini API (2.9 s median latency) with automatic failover to local quantized Ollama (`qwen2.5-coder:3b`), ensuring air-gapped continuity.
+* **Self-Service Answers**: Lets non-technical users get answers without waiting on an analyst, answering in **under 30 s in 95% of 87 Gemini runs** (75 benchmark runs: 2.9 s median, 27.8 s p95; 12 live app runs: 10.6 s median).
+* **100% Execution Success & 91% Value-Level Match**: Validated across a **25-query evaluation harness over 75 runs** (3 repeats), achieving **100% SQL execution success** and a **91% value-level match to gold SQL** (68/75 runs; 87%, 65/75, under a strict table comparison).
+* **Scalable 3-Tier RAG Funnel**: Handled schemas beyond LLM context limits using vector routing (FAISS/ChromaDB) that narrows the prompt to the **6 most relevant tables** and the **top 15 columns** of each wide table.
+* **Zero-Cost Offline Resilience**: Multi-model architecture routing queries to cloud Gemini API with automatic failover to local quantized Ollama (`qwen2.5-coder:3b`), ensuring air-gapped continuity.
 * **Defensive Guardrails & Unit Intelligence**: 12 input guardrails that block queries before the LLM (blocking prompt injections and encoding attacks) and Universal Unit Intelligence (UUI) detecting currency collisions across multi-currency tables.
 
 ---
@@ -102,21 +102,21 @@ Building an AI demo is easy. Building a reliable product is hard. Here are the r
 For the technical folks, here is what powers the engine:
 - **Centralized Configuration (`src/config.py`)**: Single Source of Truth (SSOT) managing all model IDs, API keys, vector store paths, pricing tables, and thresholds.
 - **Multi-Model LLM Router (`src/llm/model_router.py`)**:
-  - **Cloud AI**: Google Gemini (`gemini-3.8-flash` / `gemini-3.5-flash-lite`) via Google GenAI SDK (2.9 s median latency, $0.075/1M tokens).
+  - **Cloud AI**: Google Gemini (`gemini-3.8-flash` / `gemini-3.5-flash-lite`) via Google GenAI SDK (2.9 s median end to end in the 75-run benchmark).
   - **Local AI Failover**: Quantized local LLMs via Ollama (`ollama/qwen2.5-coder:3b` / `llama3.2`) for zero-cost offline resilience (80% SQL execution validity, 83 s median CPU latency).
   - **Resilience**: Automatic fallback on 429 quota exhaustion or network dropouts, with live token/cost tracking.
 - **Dual Vector Store Backend (`src/retrieval/store_factory.py`)**:
-  - **In-Memory (Fast L2)**: FAISS `IndexFlatL2` for sub-millisecond to 10.8ms median retrieval.
-  - **Persistent Local Disk**: ChromaDB persistent collections with HNSW indexing (13.6ms median retrieval).
+  - **In-Memory (Fast L2)**: FAISS `IndexFlatL2` for in-memory retrieval.
+  - **Persistent Local Disk**: ChromaDB persistent collections with HNSW indexing.
   - **RAM Optimization**: Shared `SentenceTransformer('all-MiniLM-L6-v2')` singleton preventing duplicate memory allocation.
   - **Dual-Write Sync**: Automated learning loops synchronize corrections across active stores.
 - **Enterprise Schema RAG (3-Tier Funnel)**:
-  - **Tier 1 (Table Discovery)**: Lean table catalog + vector table routing (tested routing 50 synthetic tables to 6 candidate tables with 100% recall).
-  - **Tier 2 (Schema Linking)**: Semantic column pruning isolating top 10–18 columns + PK/FK/Date anchors (tested on 1,074 synthetic columns with 100% column recall).
+  - **Tier 1 (Table Discovery)**: Lean table catalog + vector table routing to the 6 most relevant tables (used when a database has more than 6 tables).
+  - **Tier 2 (Schema Linking)**: Semantic column pruning keeping the top 15 columns + PK/FK/Date anchors (used on tables with more than 20 columns).
   - **Tier 3 (SQL Generation)**: Relation-aware prompts enforcing known primary/foreign key JOIN conditions.
 - **Evaluation & Benchmarking Suite (`src/evaluation/benchmark.py`)**:
   - Built 25-query evaluation harness scored against gold-standard SQL across 75 runs (3 repeats).
-  - Verified **100% SQL execution success** and **91% gold-answer match** (under value-only evaluation).
+  - Verified **100% SQL execution success** and a **91% value-level match to gold SQL** (68/75 runs).
   - Built-in rate-limit guard (15 RPM compliance) with automated execution latency and accuracy reporting.
 - **Frontend & UI (`app.py` & Streamlit)**:
   - Runtime dropdown selectors for LLM Provider (Gemini vs. Ollama) and Vector Store (FAISS vs. ChromaDB).
@@ -136,10 +136,10 @@ Input Guardrails (12 input guardrails)
 Intent Detection (NEW_QUERY / CHART_REQUEST / FOLLOW_UP / EXPLORATORY)
       │
       ▼
-[Tier 1] Table Catalog & Semantic Routing (RAG funnel routing 50 tables → 6 candidate tables)
+[Tier 1] Table Catalog & Semantic Routing (narrows to the 6 most relevant tables)
       │
       ▼
-[Tier 2] Schema Linking & Column Pruning (Prunes 1,074 synthetic cols → high-signal cols + PK/FK/Date anchors)
+[Tier 2] Schema Linking & Column Pruning (Top 15 columns per wide table + PK/FK/Date anchors)
       │
       ▼
 Universal Unit Intelligence (UUI) (Currency-Collision Detection & Normalization)
@@ -148,7 +148,7 @@ Universal Unit Intelligence (UUI) (Currency-Collision Detection & Normalization)
 Dual Vector Retrieval (Few-Shot Examples + Categorical Typo Correction)
       │
       ▼
-Relation-Aware SQL Generation (Gemini Cloud: 2.9 s median latency ↔ Local Ollama Failover)
+Relation-Aware SQL Generation (Gemini Cloud ↔ Local Ollama Failover)
       │
       ▼
 Database Execution (SQL Server / SQLite)
