@@ -1053,15 +1053,18 @@ class TextToSQLAgent:
         print_terminal("Natural Answer")
         t0 = perf_counter()
         
-        # Prevent the LLM from outputting massive unreadable text walls by limiting its context to 10 rows safely
-        import random
-        sample_results = db_results
-        if isinstance(db_results, list) and len(db_results) > 10:
-            sample_results = random.sample(db_results, 10 + attempt*5) # slight expansion on retries
-            
+        # Preserve SQL row order; pass all rows up to 50, or the first 50 if more
+        total_rows = len(db_results) if isinstance(db_results, list) else 0
+        sample_results = db_results[:50] if isinstance(db_results, list) else db_results
+
         usage = {}
         try:
-            final_answer, usage = self.nodes.natural_answer(user_query, sample_results, unit_context=unit_context)
+            final_answer, usage = self.nodes.natural_answer(
+                user_query,
+                sample_results,
+                unit_context=unit_context,
+                total_rows=total_rows,
+            )
         except Exception as e:
             from src.agent.exceptions import AgentError
             if isinstance(e, AgentError):

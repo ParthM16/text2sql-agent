@@ -355,9 +355,46 @@ class AgentNodes:
     # Node: Natural Language Answer
     # 
     def natural_answer(self, query: str, db_results: list, 
-                       unit_context: dict = None) -> tuple[str, dict]:
+                       unit_context: dict = None,
+                       total_rows: int = None) -> tuple[str, dict]:
         """Generates a natural language response to the user."""
-        str_results = str(db_results)[:15000]
+        MAX_RESULT_CHARS = 15000
+        if isinstance(db_results, list):
+            if total_rows is None:
+                total_rows = len(db_results)
+            included_rows = []
+            current_len = 2  # "[" and "]"
+            for row in db_results[:50]:
+                row_str = str(row)
+                sep_len = 2 if included_rows else 0  # ", "
+                if current_len + sep_len + len(row_str) > MAX_RESULT_CHARS:
+                    break
+                included_rows.append(row_str)
+                current_len += sep_len + len(row_str)
+            str_results = "[" + ", ".join(included_rows) + "]"
+            shown_rows = len(included_rows)
+        else:
+            if total_rows is None:
+                total_rows = 0
+            str_results = str(db_results)[:MAX_RESULT_CHARS]
+            shown_rows = 0
+
+        if shown_rows == total_rows:
+            row_count_note = (
+                f"Row count: you were given {shown_rows} of {total_rows} rows (this is the full result)."
+            )
+            partial_rules = ""
+        else:
+            row_count_note = (
+                f"Row count: showing the first {shown_rows} of {total_rows} rows "
+                f"({total_rows - shown_rows} rows omitted)."
+            )
+            partial_rules = (
+                f"\n        - **PARTIAL RESULT RULES (MANDATORY)**: "
+                f'Explicitly say "showing the first {shown_rows} of {total_rows} rows". '
+                "Never say that missing items have no data. "
+                "Never work out totals, averages, highest, or lowest from the partial rows."
+            )
         
         collision_warning = ""
         if unit_context and unit_context.get("collision_detected"):
@@ -374,13 +411,14 @@ class AgentNodes:
 
         prompt = f"""
         The user asked: "{query}"
+        {row_count_note}
         The database returned the following JSON rows:
         {str_results}
 
         {collision_warning}
 
         Important instructions for the response:
-        - Provide the exact information requested by the user. 
+        - Provide the exact information requested by the user.{partial_rules} 
         - If the user asked for a specific number of items (e.g., 'top 5') but the database returned fewer rows, EXPLICITLY mention that these are the only available records that match their criteria.
         - If a CAUTION block is provided above, you MUST lead your answer with it and EXPLICITLY mention BOTH the conversion rate used AND the source of that information (e.g. "1 [Unit A] = [Factor] [Unit B], Source: [Source Name]") in the very first sentence.
         - If returning a single record or tabular data, FORMAT IT BEAUTIFULLY using Markdown formatting. 
